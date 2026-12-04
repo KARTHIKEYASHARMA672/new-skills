@@ -21,15 +21,19 @@ _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
 
 
+def one_line(text: str, limit: int) -> str:
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)[:limit]
+
+
 def opc_target(target: str, source_part: str, target_mode: str = "") -> str | None:
     if not target:
         return None
     if target_mode.lower() == "external":
         return None
+    target = urllib.parse.unquote(target)
+
     if _SCHEME_RE.match(target):
         return None
-
-    target = urllib.parse.unquote(target)
 
     if "\\" in target:
         raise ValueError(f"relationship target is not a POSIX part name: {target!r}")
@@ -57,7 +61,8 @@ def opc_target(target: str, source_part: str, target_mode: str = "") -> str | No
 
 def rels_source_part(rels_file: Path, unpacked_dir: Path) -> str:
     owner_dir = rels_file.parent.parent.relative_to(unpacked_dir)
-    return posixpath.join(owner_dir.as_posix(), rels_file.name[: -len(".rels")]).lstrip("./")
+    part = posixpath.join(owner_dir.as_posix(), rels_file.name[: -len(".rels")])
+    return part.removeprefix("./")
 
 
 def part_text(data: bytes) -> str:
@@ -80,6 +85,11 @@ def safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
         if not target.is_relative_to(dest):
             raise ValueError(f"unsafe archive entry: {m.filename!r}")
         zf.extract(m, dest)
+
+
+def folder_entries(package: Path) -> list[str]:
+    with zipfile.ZipFile(package) as zf:
+        return [info.filename for info in zf.infolist() if info.is_dir()]
 
 
 def rezip(src_dir: Path, out_path: Path) -> None:
